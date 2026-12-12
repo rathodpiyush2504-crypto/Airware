@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirAware — Smart Air Quality Monitor & Predictor</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slatebg: '#070b14',
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+  <!-- Leaflet Maps -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="min-h-screen flex flex-col bg-[#070b14] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+
+  <!-- Ambient Background Glows -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden -z-10">
+    <div id="ambientGlow1" class="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-emerald-500/10 blur-[120px] transition-colors duration-700"></div>
+    <div id="ambientGlow2" class="absolute top-1/3 -right-32 w-[28rem] h-[28rem] rounded-full bg-sky-500/10 blur-[140px] transition-colors duration-700"></div>
+  </div>
+
+  <!-- Toast Notification Stack -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Navbar & Search -->
+  <header class="glass-nav sticky top-0 z-40 px-4 py-3.5 md:px-8 border-b border-slate-800/70">
+    <div class="max-w-7xl mx-auto flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3.5">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div id="brandIconBox" class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400 shadow-lg shadow-emerald-500/10">
+            <i data-lucide="wind" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-lg font-bold tracking-tight text-white">AirAware</h1>
+              <span id="dataSourceBadge" class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                Live Open-Meteo
+              </span>
+            </div>
+            <p class="text-xs text-slate-400">Monitor • Understand • Predict Air Quality</p>
+          </div>
+        </div>
+
+        <button id="mobileLocateBtn" onclick="AirAwareApp.useMyLocation()" class="lg:hidden px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="crosshair" class="w-3.5 h-3.5 text-emerald-400"></i>
+          Live GPS
+        </button>
+      </div>
+
+      <!-- Search + Presets -->
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+        <div class="relative flex-1 sm:w-80">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input
+            id="cityInput"
+            type="text"
+            autocomplete="off"
+            placeholder="Search city or pin code (e.g. Pune, 411001, Tokyo)..."
+            class="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/40 transition"
+          />
+          <div id="searchDropdown" class="hidden absolute left-0 right-0 mt-1.5 rounded-xl glass border border-slate-700/80 shadow-2xl overflow-hidden z-50"></div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="AirAwareApp.searchCity()" class="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20">
+            <span>Search</span>
+          </button>
+          <button onclick="AirAwareApp.useMyLocation()" title="Detect My Location via GPS" class="hidden lg:flex px-3.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm font-medium items-center gap-1.5 transition">
+            <i data-lucide="locate-fixed" class="w-4 h-4 text-emerald-400"></i>
+            <span>Live GPS</span>
+          </button>
+          <button onclick="AirAwareApp.refreshCurrent()" title="Refresh Live Data" class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm transition flex items-center justify-center">
+            <i id="refreshIcon" data-lucide="refresh-cw" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick City Pills -->
+    <div class="max-w-7xl mx-auto mt-3 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+      <span class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold shrink-0">Quick Locations:</span>
+      <button onclick="AirAwareApp.selectPreset('Pune', 18.5204, 73.8567, 'India')" class="preset-pill">Pune</button>
+      <button onclick="AirAwareApp.selectPreset('Delhi', 28.6139, 77.2090, 'India')" class="preset-pill">Delhi</button>
+      <button onclick="AirAwareApp.selectPreset('Mumbai', 19.0760, 72.8777, 'India')" class="preset-pill">Mumbai</button>
+      <button onclick="AirAwareApp.selectPreset('Bengaluru', 12.9716, 77.5946, 'India')" class="preset-pill">Bengaluru</button>
+      <button onclick="AirAwareApp.selectPreset('London', 51.5072, -0.1276, 'United Kingdom')" class="preset-pill">London</button>
+      <button onclick="AirAwareApp.selectPreset('New York', 40.7128, -74.0060, 'United States')" class="preset-pill">New York</button>
+      <button onclick="AirAwareApp.selectPreset('Tokyo', 35.6762, 139.6503, 'Japan')" class="preset-pill">Tokyo</button>
+    </div>
+  </header>
+
+  <!-- Main Bento Dashboard -->
+  <main class="max-w-7xl w-full mx-auto px-4 md:px-8 py-6 space-y-6 flex-1">
+
+    <!-- Status / Simulation Banner -->
+    <div id="statusBanner" class="hidden p-3.5 rounded-xl border text-sm flex items-center justify-between gap-3"></div>
+
+    <!-- Row 1: Hero AQI Card + Personalized Health Risk Advisor -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Live AQI & Weather Hero Card -->
+      <div id="dashboardHeroCard" class="glass rounded-2xl p-6 lg:col-span-5 flex flex-col justify-between relative overflow-hidden">
+        <!-- Populated by components/Dashboard.js -->
+      </div>
+
+      <!-- Personalized Health Risk & Action Advisor -->
+      <div id="healthAdvisorCard" class="glass rounded-2xl p-6 lg:col-span-7 flex flex-col justify-between">
+        <!-- Populated by components/HealthAdvisor.js -->
+      </div>
+    </section>
+
+    <!-- Row 2: Granular Pollutant Breakdown (6 cards) -->
+    <section>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+        <div>
+          <h2 class="text-sm uppercase tracking-wider text-slate-300 font-semibold flex items-center gap-2">
+            <i data-lucide="flask-conical" class="w-4 h-4 text-sky-400"></i>
+            Granular Pollutant Breakdown (μg/m³)
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Compared against WHO 2021 & EPA safe exposure guidelines. Click any card for source details.</p>
+        </div>
+        <span id="pollutantScaleLegend" class="text-[11px] text-slate-400 bg-slate-900/80 border border-slate-800 px-3 py-1 rounded-full self-start sm:self-auto">
+          Safe Limit Indicator Active
+        </span>
+      </div>
+      <div id="pollutantGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <!-- Populated by components/PollutantGrid.js -->
+      </div>
+    </section>
+
+    <!-- Row 3: AI/Statistical Predictor Chart + What-If Alert Simulator -->
+    <section class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <!-- 24h - 72h Predictor Chart -->
+      <div id="forecastSection" class="glass rounded-2xl p-6 xl:col-span-8 flex flex-col justify-between">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-lg font-bold text-white">AI / Statistical Pollution Predictor</h2>
+              <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                24h–72h Model
+              </span>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Combines Open-Meteo atmospheric forecasts with wind dispersion, humidity, and traffic-peak adjustments
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-xl bg-slate-900/90 p-1 border border-slate-800">
+              <button onclick="AirAwareForecast.setMetric('aqi')" id="metricAqiBtn" class="chart-tab-btn active">AQI Model</button>
+              <button onclick="AirAwareForecast.setMetric('pm')" id="metricPmBtn" class="chart-tab-btn">PM2.5 / PM10</button>
+              <button onclick="AirAwareForecast.setMetric('gas')" id="metricGasBtn" class="chart-tab-btn">NO₂ / O₃</button>
+            </div>
+            <div class="inline-flex rounded-xl bg-slate-900/90 p-1 border border-slate-800">
+              <button onclick="AirAwareForecast.setRange(24)" id="range24Btn" class="chart-tab-btn active">24h</button>
+              <button onclick="AirAwareForecast.setRange(48)" id="range48Btn" class="chart-tab-btn">48h</button>
+              <button onclick="AirAwareForecast.setRange(72)" id="range72Btn" class="chart-tab-btn">72h</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Best Outdoor Activity Windows -->
+        <div id="outdoorWindowsBar" class="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <!-- Populated by components/ForecastChart.js -->
+        </div>
+
+        <div class="h-72 w-full relative">
+          <canvas id="forecastChart"></canvas>
+        </div>
+
+        <div id="modelFactorsNote" class="mt-3 pt-3 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-400">
+          <!-- Populated by components/ForecastChart.js -->
+        </div>
+      </div>
+
+      <!-- Smart Alerts & What-If Threshold Simulator -->
+      <div id="alertSimulatorCard" class="glass rounded-2xl p-6 xl:col-span-4 flex flex-col justify-between">
+        <!-- Populated by components/AlertSimulator.js -->
+      </div>
+    </section>
+
+    <!-- Row 4: Interactive Regional Pollution Heatmap & Zone Comparison -->
+    <section class="glass rounded-2xl p-6">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="text-lg font-bold text-white flex items-center gap-2">
+            <i data-lucide="map-pin" class="w-5 h-5 text-emerald-400"></i>
+            Interactive Regional Pollution Map & Neighborhood Comparison
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Compare live AQI across nearby monitoring zones. Click any station marker or neighborhood card to inspect.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-[11px]">
+          <span class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">0–50 Good</span>
+          <span class="px-2.5 py-1 rounded-full bg-yellow-500/15 text-yellow-300 border border-yellow-500/30">51–100 Moderate</span>
+          <span class="px-2.5 py-1 rounded-full bg-orange-500/15 text-orange-300 border border-orange-500/30">101–150 Sensitive</span>
+          <span class="px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">151+ Unhealthy</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 relative min-h-[340px]">
+          <div id="pollutionMap" class="w-full h-[360px] z-10"></div>
+        </div>
+        <div class="lg:col-span-5 flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Nearby Monitoring Zones</h3>
+            <span id="zoneCountLabel" class="text-xs text-slate-500">7 Stations</span>
+          </div>
+          <div id="zoneComparisonList" class="space-y-2.5 max-h-[325px] overflow-y-auto pr-1">
+            <!-- Populated by components/PollutionMap.js -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="text-center py-5 px-4 text-xs text-slate-500 border-t border-slate-800/70">
+    AirAware • Live Atmospheric & Air Quality Intelligence powered by Open-Meteo • Always verify critical health advisories with local authorities
+  </footer>
+
+  <!-- Modular Application Scripts -->
+  <script src="js/aqiUtils.js"></script>
+  <script src="js/apiService.js"></script>
+  <script src="components/Dashboard.js"></script>
+  <script src="components/PollutantGrid.js"></script>
+  <script src="components/HealthAdvisor.js"></script>
+  <script src="components/ForecastChart.js"></script>
+  <script src="components/PollutionMap.js"></script>
+  <script src="components/AlertSimulator.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
